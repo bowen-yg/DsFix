@@ -14,3 +14,8 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.release.package."*"]
+opt-level = 2
+debug = false
+strip = true

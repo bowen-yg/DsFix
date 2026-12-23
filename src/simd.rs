@@ -9,13 +9,18 @@ pub fn count_shrink(input: &[u8]) -> usize {
     {
         if is_x86_feature_detected!("avx2") {
             return unsafe { count_shrink_avx2(input) };
+        } else {
+            count_shrink_scalar(input)
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
         return unsafe { count_shrink_neon(input) };
     }
-    count_shrink_scalar(input)
+   #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        count_shrink_scalar(input)
+    }
 }
 
 #[inline]
@@ -24,13 +29,18 @@ pub fn process_block(src: &[u8], dst: &mut [u8]) -> usize {
     {
         if is_x86_feature_detected!("avx2") {
             return unsafe { process_block_avx2(src, dst) };
+        } else {
+            process_block_scalar(src, dst)
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
         return unsafe { process_block_neon(src, dst) };
     }
-    process_block_scalar(src, dst)
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        process_block_scalar(src, dst)
+    }
 }
 
 // ============================================================================
