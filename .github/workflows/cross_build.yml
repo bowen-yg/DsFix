@@ -33,11 +33,15 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
+          
       - name: Setup Zig
         uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-
+          
+      - name: Install mold
+        uses: rui314/setup-mold@v1
+        
       # ---------- 构建 Linux x64 ----------
       - name: Build Linux x86_64
         run: cargo build --release --target x86_64-unknown-linux-gnu
