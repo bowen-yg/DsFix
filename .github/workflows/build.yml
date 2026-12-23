@@ -16,10 +16,10 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: fastreplace-linux-x86_64
-          - os: macos-13          # Intel Mac runner
+          - os: macos-14-intel         # Intel Mac runner
             target: x86_64-apple-darwin
             artifact: fastreplace-macos-x86_64
-          - os: macos-14          # Apple Silicon runner
+          - os: macos-26          # Apple Silicon runner
             target: aarch64-apple-darwin
             artifact: fastreplace-macos-arm64
 
