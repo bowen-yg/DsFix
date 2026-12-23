@@ -1,23 +1,28 @@
 //! SIMD + 标量核心算法。第一遍 count_shrink，第二遍 process_block。
+//!
+//! 替换规则：
+//!   \( -> $   并删除其后紧跟的空白（空格/换行/tab）
+//!   \) -> $   并删除其前面紧跟的空白
+//!   \[ -> $$  并删除其后紧跟的空白
+//!   \] -> $$  并删除其前面紧跟的空白
 
-// ============================================================================
-//  公共分发入口
-// ============================================================================
 #[inline]
 pub fn count_shrink(input: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx2") {
-            return unsafe { count_shrink_avx2(input) };
+            unsafe { count_shrink_avx2(input) }
         } else {
             count_shrink_scalar(input)
         }
     }
+
     #[cfg(target_arch = "aarch64")]
     {
-        return unsafe { count_shrink_neon(input) };
+        unsafe { count_shrink_neon(input) }
     }
-   #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         count_shrink_scalar(input)
     }
@@ -28,29 +33,31 @@ pub fn process_block(src: &[u8], dst: &mut [u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx2") {
-            return unsafe { process_block_avx2(src, dst) };
+            unsafe { process_block_avx2(src, dst) }
         } else {
             process_block_scalar(src, dst)
         }
     }
+
     #[cfg(target_arch = "aarch64")]
     {
-        return unsafe { process_block_neon(src, dst) };
+        unsafe { process_block_neon(src, dst) }
     }
+
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         process_block_scalar(src, dst)
     }
 }
 
-// ============================================================================
-//  标量实现（回退路径）
-// ============================================================================
 #[inline]
 fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\n' | b'\r' | b'\t')
 }
 
+// ============================================================================
+//  标量回退路径
+// ============================================================================
 fn count_shrink_scalar(input: &[u8]) -> usize {
     let mut shrink = 0usize;
     let mut pending_ws = 0usize;
@@ -65,14 +72,12 @@ fn count_shrink_scalar(input: &[u8]) -> usize {
         }
         if c == b'\\' && i + 1 < len {
             let d = input[i + 1];
-            if d == b'(' || d == b')' {
+            // 开括号：\( 或 \[ —— 消耗自身 + 后续空白
+            if d == b'(' || d == b'[' {
                 pending_ws = 0;
-                shrink += 1;
-                i += 2;
-                continue;
-            }
-            if d == b'[' {
-                pending_ws = 0;
+                if d == b'(' {
+                    shrink += 1; // \( -> $ 缩短 1
+                }
                 i += 2;
                 while i < len && is_ws(input[i]) {
                     shrink += 1;
@@ -80,7 +85,11 @@ fn count_shrink_scalar(input: &[u8]) -> usize {
                 }
                 continue;
             }
-            if d == b']' {
+            // 闭括号：\) 或 \] —— 吃掉前面 pending 空白
+            if d == b')' || d == b']' {
+                if d == b')' {
+                    shrink += 1; // \) -> $ 缩短 1
+                }
                 shrink += pending_ws;
                 pending_ws = 0;
                 i += 2;
@@ -100,29 +109,33 @@ fn process_block_scalar(src: &[u8], dst: &mut [u8]) -> usize {
     while p < len {
         if src[p] == b'\\' && p + 1 < len {
             let d = src[p + 1];
-            if d == b'(' || d == b')' {
-                dst[w] = b'$';
-                w += 1;
-                p += 2;
-                continue;
-            }
-            if d == b'[' {
-                dst[w] = b'$';
-                dst[w + 1] = b'$';
-                w += 2;
+            if d == b'(' || d == b'[' {
+                if d == b'(' {
+                    dst[w] = b'$';
+                    w += 1;
+                } else {
+                    dst[w] = b'$';
+                    dst[w + 1] = b'$';
+                    w += 2;
+                }
                 p += 2;
                 while p < len && is_ws(src[p]) {
                     p += 1;
                 }
                 continue;
             }
-            if d == b']' {
+            if d == b')' || d == b']' {
                 while w > 0 && is_ws(dst[w - 1]) {
                     w -= 1;
                 }
-                dst[w] = b'$';
-                dst[w + 1] = b'$';
-                w += 2;
+                if d == b')' {
+                    dst[w] = b'$';
+                    w += 1;
+                } else {
+                    dst[w] = b'$';
+                    dst[w + 1] = b'$';
+                    w += 2;
+                }
                 p += 2;
                 continue;
             }
@@ -158,7 +171,6 @@ unsafe fn count_shrink_avx2(input: &[u8]) -> usize {
     let vtb = _mm256_set1_epi8(b'\t' as i8);
 
     while p < end {
-        // ---- AVX2 快速扫描 32 字节 ----
         if (end as usize - p as usize) >= 32 {
             let v = _mm256_loadu_si256(p as *const __m256i);
             let m_bs = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, vbs)) as u32;
@@ -181,7 +193,6 @@ unsafe fn count_shrink_avx2(input: &[u8]) -> usize {
                 continue;
             }
 
-            // 有 `\`：跳到第一个 `\` 前
             let first = m_bs.trailing_zeros() as usize;
             for i in 0..first {
                 let c = *p.add(i);
@@ -194,17 +205,13 @@ unsafe fn count_shrink_avx2(input: &[u8]) -> usize {
             p = p.add(first);
         }
 
-        // ---- 标量事件处理 ----
         if *p == b'\\' && p.add(1) < end {
             let d = *p.add(1);
-            if d == b'(' || d == b')' {
+            if d == b'(' || d == b'[' {
                 pending_ws = 0;
-                shrink += 1;
-                p = p.add(2);
-                continue;
-            }
-            if d == b'[' {
-                pending_ws = 0;
+                if d == b'(' {
+                    shrink += 1;
+                }
                 p = p.add(2);
                 while p < end && is_ws(*p) {
                     shrink += 1;
@@ -212,7 +219,10 @@ unsafe fn count_shrink_avx2(input: &[u8]) -> usize {
                 }
                 continue;
             }
-            if d == b']' {
+            if d == b')' || d == b']' {
+                if d == b')' {
+                    shrink += 1;
+                }
                 shrink += pending_ws;
                 pending_ws = 0;
                 p = p.add(2);
@@ -266,29 +276,33 @@ unsafe fn process_block_avx2(src: &[u8], dst: &mut [u8]) -> usize {
 
         if p.add(1) < send {
             let d = *p.add(1);
-            if d == b'(' || d == b')' {
-                *w = b'$';
-                w = w.add(1);
-                p = p.add(2);
-                continue;
-            }
-            if d == b'[' {
-                *w = b'$';
-                *w.add(1) = b'$';
-                w = w.add(2);
+            if d == b'(' || d == b'[' {
+                if d == b'(' {
+                    *w = b'$';
+                    w = w.add(1);
+                } else {
+                    *w = b'$';
+                    *w.add(1) = b'$';
+                    w = w.add(2);
+                }
                 p = p.add(2);
                 while p < send && is_ws(*p) {
                     p = p.add(1);
                 }
                 continue;
             }
-            if d == b']' {
+            if d == b')' || d == b']' {
                 while w > dbase && is_ws(*w.sub(1)) {
                     w = w.sub(1);
                 }
-                *w = b'$';
-                *w.add(1) = b'$';
-                w = w.add(2);
+                if d == b')' {
+                    *w = b'$';
+                    w = w.add(1);
+                } else {
+                    *w = b'$';
+                    *w.add(1) = b'$';
+                    w = w.add(2);
+                }
                 p = p.add(2);
                 continue;
             }
@@ -357,7 +371,6 @@ unsafe fn count_shrink_neon(input: &[u8]) -> usize {
                     } else if no_ws {
                         pending_ws = 0;
                     } else {
-                        // 找最后一个非空白字节
                         let mut last_nws = 0usize;
                         for i in 0..16 {
                             if !is_ws(*p.add(i)) {
@@ -385,14 +398,11 @@ unsafe fn count_shrink_neon(input: &[u8]) -> usize {
 
         if *p == b'\\' && p.add(1) < end {
             let d = *p.add(1);
-            if d == b'(' || d == b')' {
+            if d == b'(' || d == b'[' {
                 pending_ws = 0;
-                shrink += 1;
-                p = p.add(2);
-                continue;
-            }
-            if d == b'[' {
-                pending_ws = 0;
+                if d == b'(' {
+                    shrink += 1;
+                }
                 p = p.add(2);
                 while p < end && is_ws(*p) {
                     shrink += 1;
@@ -400,7 +410,10 @@ unsafe fn count_shrink_neon(input: &[u8]) -> usize {
                 }
                 continue;
             }
-            if d == b']' {
+            if d == b')' || d == b']' {
+                if d == b')' {
+                    shrink += 1;
+                }
                 shrink += pending_ws;
                 pending_ws = 0;
                 p = p.add(2);
@@ -454,29 +467,33 @@ unsafe fn process_block_neon(src: &[u8], dst: &mut [u8]) -> usize {
 
         if p.add(1) < send {
             let d = *p.add(1);
-            if d == b'(' || d == b')' {
-                *w = b'$';
-                w = w.add(1);
-                p = p.add(2);
-                continue;
-            }
-            if d == b'[' {
-                *w = b'$';
-                *w.add(1) = b'$';
-                w = w.add(2);
+            if d == b'(' || d == b'[' {
+                if d == b'(' {
+                    *w = b'$';
+                    w = w.add(1);
+                } else {
+                    *w = b'$';
+                    *w.add(1) = b'$';
+                    w = w.add(2);
+                }
                 p = p.add(2);
                 while p < send && is_ws(*p) {
                     p = p.add(1);
                 }
                 continue;
             }
-            if d == b']' {
+            if d == b')' || d == b']' {
                 while w > dbase && is_ws(*w.sub(1)) {
                     w = w.sub(1);
                 }
-                *w = b'$';
-                *w.add(1) = b'$';
-                w = w.add(2);
+                if d == b')' {
+                    *w = b'$';
+                    w = w.add(1);
+                } else {
+                    *w = b'$';
+                    *w.add(1) = b'$';
+                    w = w.add(2);
+                }
                 p = p.add(2);
                 continue;
             }

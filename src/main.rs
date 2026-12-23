@@ -11,6 +11,7 @@ fn is_ws(c: u8) -> bool {
 }
 
 /// 分块点智能调整：保证每个 `\[` / `\]` 与其关联空白完整落在同一块内。
+/// 分块点智能调整：保证每个 `\(`/`\)`/`\[`/`\]` 与其关联空白完整落在同一块内。
 fn adjust_boundary(input: &[u8], e: usize, prev: usize) -> usize {
     let n = input.len();
     let mut e = e.min(n).max(prev);
@@ -26,8 +27,12 @@ fn adjust_boundary(input: &[u8], e: usize, prev: usize) -> usize {
             }
         }
 
-        // (b) `\[` 后的空白归前块
-        if e >= 2 && e <= n && input[e - 2] == b'\\' && input[e - 1] == b'[' {
+        // (b) `\[` 或 `\(` 后的空白归前块（保持“吞掉后置空白”在块内）
+        if e >= 2
+            && e <= n
+            && input[e - 2] == b'\\'
+            && (input[e - 1] == b'[' || input[e - 1] == b'(')
+        {
             while e < n && is_ws(input[e]) {
                 e += 1;
             }
@@ -43,13 +48,23 @@ fn adjust_boundary(input: &[u8], e: usize, prev: usize) -> usize {
             while ws_end < n && is_ws(input[ws_end]) {
                 ws_end += 1;
             }
-            let after_lb = ws_start >= 2 && input[ws_start - 2] == b'\\' && input[ws_start - 1] == b'[';
-            let before_rb = ws_end + 1 < n && input[ws_end] == b'\\' && input[ws_end + 1] == b']';
-            e = if before_rb && !after_lb { ws_start } else { ws_end };
+            let after_open = ws_start >= 2
+                && input[ws_start - 2] == b'\\'
+                && (input[ws_start - 1] == b'[' || input[ws_start - 1] == b'(');
+            let before_close = ws_end + 1 < n
+                && input[ws_end] == b'\\'
+                && (input[ws_end + 1] == b']' || input[ws_end + 1] == b')');
+            e = if before_close && !after_open { ws_start } else { ws_end };
         }
 
-        // (d) e 位于 `\]` 且前面是空白：整段归后块
-        if e > 0 && e < n && input[e] == b'\\' && e + 1 < n && input[e + 1] == b']' && is_ws(input[e - 1]) {
+        // (d) e 位于 `\]` 或 `\)` 且前面是空白：整段归后块
+        if e > 0
+            && e < n
+            && input[e] == b'\\'
+            && e + 1 < n
+            && (input[e + 1] == b']' || input[e + 1] == b')')
+            && is_ws(input[e - 1])
+        {
             let mut ws_start = e;
             while ws_start > prev && is_ws(input[ws_start - 1]) {
                 ws_start -= 1;
