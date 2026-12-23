@@ -1,0 +1,7 @@
+[target.'cfg(target_os = "linux")']
+rustflags = [
+    "-C", "link-arg=-fuse-ld=mold",
+]
+
+[target.'cfg(target_os = "macos")']
+rustflags = []
