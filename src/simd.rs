@@ -274,7 +274,7 @@ unsafe fn process_block_avx2(src: &[u8], dst: &mut [u8]) -> usize {
             }
         }
 
-        if p.add(1) < send {
+        if *p == b'\\' && p.add(1) < send {
             let d = *p.add(1);
             if d == b'(' || d == b'[' {
                 if d == b'(' {
@@ -465,7 +465,7 @@ unsafe fn process_block_neon(src: &[u8], dst: &mut [u8]) -> usize {
             }
         }
 
-        if p.add(1) < send {
+        if *p == b'\\' && p.add(1) < send {
             let d = *p.add(1);
             if d == b'(' || d == b'[' {
                 if d == b'(' {
