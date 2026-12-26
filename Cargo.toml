@@ -1,8 +1,8 @@
 [package]
 name = "fastreplace"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.101"
 
 [dependencies]
 memmap2 = "0.9"
@@ -14,6 +14,7 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+trim-paths = "object"
 
 [profile.release.package."*"]
 opt-level = 2
